@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PulseBay · Parcel telemetry</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10151f;color:#f3f5fa;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1050px,92%);margin:auto}
+header,form,section,article{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:25px 0;border-bottom:1px solid #303646;justify-content:space-between}
+b{font-size:22px;letter-spacing:-1px}b span,a{color:#5fe2c4}
+small,code,dt{font:13px monospace;color:#b1bbce}
+h1{font-size:clamp(32px,5vw,52px);letter-spacing:-.055em;margin:38px 0 6px}
+p{color:#b1bbce;margin-top:4px}
+dl{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:26px 0}
+dl div,section{background:#1a2130;border:1px solid #30394c;padding:22px;border-radius:14px}
+dd{margin:10px 0 0;font-size:clamp(23px,3vw,34px);font-weight:600;letter-spacing:-.04em}
+section{display:block}
+input,button{font:inherit;background:#111724;color:white;border:1px solid #414f66;border-radius:7px;padding:11px 14px}
+input{width:140px}
+button{cursor:pointer;font-weight:600}
+button:hover{border-color:#60dfc3}
+button:disabled{opacity:.5}
+.primary{background:#5fe2c4;color:#0d2d2e}
+#fault{color:#ffb9a7}
+#log{margin:22px 0}
+article{padding:13px 0;border-top:1px solid #30394c;font-size:14px}
+article span{flex:1;min-width:120px}
+article strong{color:#5fe2c4}
+article.bad strong,#errors{color:#ffad99}
+footer{margin:22px 0;overflow-wrap:anywhere}
+@media(max-width:710px){dl{grid-template-columns:1fr 1fr;gap:8px}dl div,section{padding:14px}form{gap:7px}button,input{font-size:14px;padding:10px}article code:last-child{display:none}}
+</style>
+<main>
+<header><b><span>∿</span> PulseBay</b><a href="/metrics">Prometheus metrics ↗</a></header>
+<h1>Parcel telemetry</h1>
+<p>Send a synthetic lookup to see how a request changes the service metrics.</p>
+<dl>
+<div><dt>Lookups</dt><dd id="total">—</dd></div>
+<div><dt>Server errors</dt><dd id="errors">—</dd></div>
+<div><dt>Mean latency</dt><dd id="latency">—</dd></div>
+<div><dt>Memory · RSS</dt><dd id="rss">—</dd></div>
+</dl>
+<section>
+<form id="lookup">
+<input id="parcel" aria-label="Parcel ID" required maxlength="6" value="PB2042">
+<button class="primary">Look up</button>
+<button type="button" id="batch">Run 20 lookups</button>
+<button type="button" id="fault">Simulate 503</button>
+</form>
+<div id="log" aria-live="polite">No lookups in this tab yet.</div>
+<small>Recent requests · Last 8 in this tab · PB0000 simulates an outage</small>
+</section>
+<footer><code id="source"></code></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+async function refresh() {
+  try {
+    const s = await (await fetch('/stats')).json();
+    $('total').textContent = s.total;
+    $('errors').textContent = s.counts[503];
+    $('latency').textContent = s.total ? Math.round(s.sum*1000/s.total)+' ms' : '—';
+    $('rss').textContent = (s.rss/1048576).toFixed(1)+' MiB';
+    $('source').textContent = 'Single process · '+s.host+' · '+Math.floor(s.uptime)+'s uptime';
+  } catch { $('source').textContent = 'Disconnected · retrying'; }
+}
+async function lookup(id) {
+  try {
+    const res = await fetch('/parcel/'+encodeURIComponent(id));
+    const event = await res.json();
+    const row = document.createElement('article');
+    if (!res.ok) row.className = 'bad';
+    const values = [res.status,event.id || 'Bad ID',event.status,event.ms+' ms',event.host];
+    ['strong','code','span','code','code'].forEach((tag,i)=>{
+      const cell = document.createElement(tag);
+      cell.textContent = values[i];
+      row.append(cell);
+    });
+    const list = $('log');
+    if (!list.children.length) list.textContent = '';
+    list.prepend(row);
+    if (list.children.length>8) list.lastChild.remove();
+    await refresh();
+  } catch { $('source').textContent = 'Lookup failed · check the service'; }
+}
+$('lookup').onsubmit = e => { e.preventDefault(); lookup($('parcel').value.toUpperCase()); };
+$('fault').onclick = () => lookup('PB0000');
+$('batch').onclick = async () => {
+  $('batch').disabled=true;
+  try { for(let i=0;i<20;i++) await lookup('PB'+(3000+i)); }
+  finally { $('batch').disabled=false; }
+};
+refresh();
+setInterval(refresh,3000);
+</script>
+</html>
